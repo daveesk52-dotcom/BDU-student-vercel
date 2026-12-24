@@ -18,10 +18,33 @@ try {
         process.env[m[1]] = m[2];
       }
     });
+  const USERS_FILE = path.join(__dirname, "users.json");
+const TARGET_ID = String(process.env.PROFILE_ID || "1801067").trim();
+
+function loadUsers() {
+   
+    const raw = fs.readFileSync(USERS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error("Failed to load users.json:", err.message);
+    return [];
   }
-} catch (err) {
-  // .env is optional
 }
+
+function getStudentRecord() {
+  const users = loadUsers();
+  return users.find((u) => String(u.id) === TARGET_ID) || null;
+}
+
+function isValidLogin(username, password) {
+  const expectedUser = String(process.env.ADMIN_USERNAME || "BDU10457694").trim();
+  const expectedPass = String(process.env.ADMIN_PASSWORD || "");
+  return String(username || "").trim() === expectedUser && String(password || "") === expectedPass;
+}
+
+  
+
 
 // ============================================================
 // HMAC-signed serials
