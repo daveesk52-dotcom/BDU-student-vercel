@@ -22,7 +22,7 @@ try {
 const TARGET_ID = String(process.env.PROFILE_ID || "1801067").trim();
 
 function loadUsers() {
-   
+  try {
     const raw = fs.readFileSync(USERS_FILE, "utf8");
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
