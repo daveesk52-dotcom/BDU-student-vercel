@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 
@@ -18,38 +19,141 @@ try {
         process.env[m[1]] = m[2];
       }
     });
-  const USERS_FILE = path.join(__dirname, "users.json");
-const TARGET_ID = String(process.env.PROFILE_ID || "1801067").trim();
+  }
+} catch (err) {
+  // .env is optional
+}
+
+// ============================================================
+// Local users.json store & profile helpers
+// ============================================================
+const USERS_FILE = path.join(__dirname, 'users.json');
+const TARGET_ID = String(process.env.PROFILE_ID || '1801067').trim();
 
 function loadUsers() {
   try {
-    const raw = fs.readFileSync(USERS_FILE, "utf8");
+    if (!fs.existsSync(USERS_FILE)) return [];
+    const raw = fs.readFileSync(USERS_FILE, 'utf8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.users)) return parsed.users;
+    return [];
   } catch (err) {
-    console.error("Failed to load users.json:", err.message);
+    console.error('Failed to load users.json:', err.message);
     return [];
   }
 }
 
-function getStudentRecord() {
+function getStudentRecord(profileId = TARGET_ID) {
   const users = loadUsers();
-  return users.find((u) => String(u.id) === TARGET_ID) || null;
+  const wanted = String(profileId || TARGET_ID).trim();
+  return (
+    users.find(
+      (u) =>
+        String(u.id || '') === wanted ||
+        String(u.studentId || '') === wanted ||
+        String(u.biography?.studentId || '') === wanted
+    ) || null
+  );
 }
 
 function isValidLogin(username, password) {
-  const expectedUser = String(process.env.ADMIN_USERNAME || "BDU10457694").trim();
-  const expectedPass = String(process.env.ADMIN_PASSWORD || "");
-  return String(username || "").trim() === expectedUser && String(password || "") === expectedPass;
+  const givenUser = String(username || '').trim().toLowerCase();
+  const givenPass = String(password || '');
+  if (!givenUser || !givenPass) return false;
+
+  const expectedUser = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+  const expectedPass = String(process.env.ADMIN_PASSWORD || '');
+  if (expectedUser && expectedPass && givenUser === expectedUser && givenPass === expectedPass) {
+    return true;
+  }
+
+  const users = loadUsers();
+  return users.some((u) => {
+    const uName = String(u.username || u.studentId || u.id || '').trim().toLowerCase();
+    const uPass = String(u.password || '');
+    return uName === givenUser && uPass && uPass === givenPass;
+  });
 }
 
-  
+function buildPayloadFromRecord(record) {
+  if (!record) return null;
 
+  if (record.data && typeof record.data === 'object') {
+    return record.data;
+  }
+
+  const bio = record.biography || {};
+  const registrations = Array.isArray(record.registrations) ? record.registrations : [];
+  const courses = Array.isArray(record.courses) ? record.courses : [];
+  const placement = record.placement || { results: [], criteria: [], allStudents: [] };
+
+  const totalCredits =
+    record.summary?.totalCredits ??
+    courses.reduce(
+      (sum, sem) => sum + (sem.courses || []).reduce((s, c) => s + (Number(c.credit) || 0), 0),
+      0
+    );
+
+  const latestCGPA =
+    record.summary?.cumulativeGPA ??
+    (registrations.length > 0 ? registrations[registrations.length - 1].cgpa : null);
+
+  const gradeBreakdown = record.summary?.gradeBreakdown || {
+    Aplus: 0, A: 0, Bplus: 0, B: 0, Cplus: 0, C: 0, D: 0, F: 0, P: 0,
+  };
+
+  let rankScore = record.summary?.rankScore;
+  if (typeof rankScore !== 'number') {
+    rankScore = 0;
+    courses.forEach((sem) => {
+      (sem.courses || []).forEach((c) => {
+        const g = c.grade || '';
+        if (g === 'A+') rankScore += 5;
+        else if (g === 'A') rankScore += 4;
+        else if (g === 'B+') rankScore += 3.5;
+        else if (g === 'B') rankScore += 3;
+        else if (g === 'C+') rankScore += 2.5;
+        else if (g === 'C') rankScore += 2;
+        else if (g === 'D') rankScore += 1;
+        else if (g === 'P') rankScore += 0.5;
+      });
+    });
+  }
+
+  return {
+    biography: {
+      fullName: bio.fullName || record.fullName || '',
+      studentId: bio.studentId || String(record.studentId || record.id || ''),
+      gender: bio.gender || record.gender || '',
+      birthDate: bio.birthDate || '',
+      nationality: bio.nationality || '',
+      phone: bio.phone || '',
+      email: bio.email || '',
+      enrollmentDate: bio.enrollmentDate || '',
+      highSchoolStream: bio.highSchoolStream || '',
+    },
+    program: record.program || '',
+    registrations,
+    courses,
+    placement: {
+      results: placement.results || [],
+      criteria: placement.criteria || [],
+      allStudents: placement.allStudents || [],
+    },
+    summary: {
+      totalSemesters: registrations.length,
+      totalCredits,
+      cumulativeGPA: latestCGPA,
+      gradeBreakdown,
+      rankScore,
+    },
+  };
+}
 
 // ============================================================
 // HMAC-signed serials
 // ============================================================
-const crypto = require('crypto');
 const HMAC_SECRET = process.env.HMAC_SECRET;
 const HMAC_SIG_LENGTH = 10;
 
@@ -88,7 +192,6 @@ function verifySerial(serial) {
   }
 
   const parts = serial.split('-');
-  // Expected: BDU-GR-<studentId>-<timestamp>-<random>-<signature>
   if (parts.length !== 6) {
     return { valid: false, reason: 'Malformed serial' };
   }
@@ -103,7 +206,6 @@ function verifySerial(serial) {
 
   const expectedSig = signSerial(studentId, timestamp, random);
 
-  // Constant-time comparison to prevent timing attacks
   if (providedSig.length !== expectedSig.length) {
     return { valid: false, reason: 'Invalid signature length' };
   }
@@ -118,18 +220,18 @@ function verifySerial(serial) {
   const generatedAt = parseInt(timestamp, 36);
   return {
     valid: true,
-    studentId: studentId,
+    studentId,
     generatedAt: isNaN(generatedAt) ? null : generatedAt,
   };
 }
 
 // BDU Portal API helper
-function makeRequest(path, options = {}) {
+function makeRequest(reqPath, options = {}) {
   return new Promise((resolve, reject) => {
     const r = http.request({
       hostname: 'studentportal.bdu.edu.et',
       port: 80,
-      path: path,
+      path: reqPath,
       method: options.method || 'GET',
       headers: {
         'User-Agent': 'Mozilla/5.0',
@@ -154,29 +256,28 @@ function makeRequest(path, options = {}) {
 async function handleLogin(req, res) {
   let body = '';
   for await (const chunk of req) body += chunk;
-  
+
   try {
-    let { username, password } = JSON.parse(body || '{}');
-    
-    // Normalize username
-    username = (username || '').trim();
-    
-    // Accept formats: "1046595", "bdu1046595", "BDU1046595"
+    const parsedBody = JSON.parse(body || '{}');
+    const rawUsername = String(parsedBody.username || '').trim();
+    const password = String(parsedBody.password || '');
+
+    let username = rawUsername;
     if (!username.toLowerCase().startsWith('bdu')) {
       username = 'bdu' + username;
     }
     username = username.toLowerCase();
-    
+
     const loginPage = await makeRequest('/Account/Login');
     const token = loginPage.body.match(/__RequestVerificationToken[^>]*value="([^"]+)"/)?.[1] || '';
     const cookies1 = (loginPage.headers['set-cookie'] || []).map(c => c.split(';')[0]);
-    
+
     const fd = new URLSearchParams();
     fd.append('Input.UserName', username);
     fd.append('Input.Password', password);
     fd.append('__RequestVerificationToken', token);
     fd.append('Input.RememberMe', 'false');
-    
+
     const loginRes = await makeRequest('/Account/Login', {
       method: 'POST',
       headers: {
@@ -187,34 +288,39 @@ async function handleLogin(req, res) {
       },
       body: fd.toString(),
     });
-    
+
     if (loginRes.statusCode !== 302 && loginRes.statusCode !== 301) {
+      const record = getStudentRecord(TARGET_ID);
+      if (record && isValidLogin(rawUsername, password)) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ success: true, data: buildPayloadFromRecord(record) }));
+      }
       res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
       return res.end(JSON.stringify({ success: false, error: 'Invalid credentials' }));
     }
-    
+
     const cookies2 = (loginRes.headers['set-cookie'] || []).map(c => c.split(';')[0]);
     const cookieStr = [...cookies1, ...cookies2].join('; ');
     const apiHeaders = { 'Cookie': cookieStr, 'Accept': 'application/json' };
-    
+
     const bioRes = await makeRequest('/Biography/GetBasicBiographySummary', { headers: apiHeaders });
     const rawBio = JSON.parse(bioRes.body).data?.[0] || {};
-    
+
     const currRes = await makeRequest('/RegistrationSummary/GetCurriculumInfo', { headers: apiHeaders });
     const rawCurr = JSON.parse(currRes.body).data?.[0] || {};
-    
+
     let rawStudent = {};
     if (rawCurr.CurriculumTblCode) {
       const stuRes = await makeRequest(`/RegistrationSummary/GetStudentBasicInfo?curriculumCode=${rawCurr.CurriculumTblCode}`, { headers: apiHeaders });
       rawStudent = JSON.parse(stuRes.body).data?.[0] || {};
     }
-    
+
     let rawRegs = [];
     if (rawStudent.StudentCurriculumTblCode) {
       const regRes = await makeRequest(`/RegistrationSummary/GetStudentRegistration?studentCurriculumCode=${rawStudent.StudentCurriculumTblCode}`, { headers: apiHeaders });
       rawRegs = JSON.parse(regRes.body).data || [];
     }
-    
+
     let rawCourses = [];
     for (const reg of rawRegs) {
       const coursesRes = await makeRequest(`/RegistrationSummary/GetRegisteredCourses?registrationCode=${reg.RegistrationCode}`, { headers: apiHeaders });
@@ -223,24 +329,21 @@ async function handleLogin(req, res) {
         rawCourses.push({ semester: reg.Semester, acYear: reg.AcYear, courses: coursesData });
       }
     }
-    
+
     let rawCriteria = [];
     let rawResults = [];
     let rawAllStudents = [];
-    let rawSelectionPriority = [];
     try {
-      const [criteriaRes, resultRes, allStudentsRes, selectionRes] = await Promise.all([
+      const [criteriaRes, resultRes, allStudentsRes] = await Promise.all([
         makeRequest('/Placement/GetPlacementCriteria', { headers: apiHeaders }),
         makeRequest('/Placement/GetPlacementResultSummary', { headers: apiHeaders }),
         makeRequest('/Placement/GetDepartmentApplicationSummary', { headers: apiHeaders }),
-        makeRequest('/Placement/GetSelectionPriority', { headers: apiHeaders }),
       ]);
       rawCriteria = JSON.parse(criteriaRes.body).data || [];
       rawResults = JSON.parse(resultRes.body).data || [];
       rawAllStudents = JSON.parse(allStudentsRes.body).data || [];
-      rawSelectionPriority = JSON.parse(selectionRes.body).data || [];
-    } catch(e) {}
-    
+    } catch (e) {}
+
     const biography = {
       fullName: `${rawBio.FirstName || ''} ${rawBio.FatherName || ''} ${rawBio.GFatherName || ''}`.trim(),
       studentId: rawBio.StudentID || '',
@@ -252,7 +355,7 @@ async function handleLogin(req, res) {
       enrollmentDate: rawBio.EnrollmentDate || '',
       highSchoolStream: (rawBio.HighSchoolStream || '').replace(/Socieal/gi, 'Social'),
     };
-    
+
     const registrations = rawRegs.map(reg => ({
       semester: reg.Semester,
       acYear: reg.AcYear,
@@ -260,7 +363,7 @@ async function handleLogin(req, res) {
       cgpa: parseFloat(reg.CGPA).toFixed(2),
       status: reg.FinalStatus || 'Pass',
     }));
-    
+
     const courses = rawCourses.map(sem => ({
       semester: sem.semester,
       acYear: sem.acYear,
@@ -276,7 +379,7 @@ async function handleLogin(req, res) {
         };
       }),
     }));
-    
+
     const placementResults = rawResults.map(p => ({
       department: p.DestinationDepartment || '',
       priority: p.Priority || '',
@@ -293,7 +396,7 @@ async function handleLogin(req, res) {
         otherPrivilege: p.OtherPrevilageResult || '',
       },
     }));
-    
+
     const allStudentsList = rawAllStudents.map(s => ({
       studentId: s.StudentID || s.studentId || '',
       fullName: s.FullName || s.fullName || (s.FirstName + ' ' + s.FatherName).trim(),
@@ -309,10 +412,10 @@ async function handleLogin(req, res) {
       scored: c.ScoredRawResult || '—',
       maximum: c.MaximumResult || '',
     }));
-    
+
     const totalCredits = courses.reduce((sum, sem) => sum + sem.courses.reduce((s, c) => s + (c.credit || 0), 0), 0);
     const latestCGPA = registrations.length > 0 ? registrations[registrations.length - 1].cgpa : null;
-    
+
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
     return res.end(JSON.stringify({
       success: true,
@@ -322,15 +425,15 @@ async function handleLogin(req, res) {
         registrations,
         courses,
         placement: { results: placementResults, criteria: placementCriteria, allStudents: allStudentsList },
-        summary: { 
-          totalSemesters: registrations.length, 
-          totalCredits, 
+        summary: {
+          totalSemesters: registrations.length,
+          totalCredits,
           cumulativeGPA: latestCGPA,
-          gradeBreakdown: (function() {
-            var breakdown = { Aplus: 0, A: 0, Bplus: 0, B: 0, Cplus: 0, C: 0, D: 0, F: 0, P: 0 };
-            courses.forEach(function(sem) {
-              sem.courses.forEach(function(c) {
-                var g = c.grade || '';
+          gradeBreakdown: (function () {
+            const breakdown = { Aplus: 0, A: 0, Bplus: 0, B: 0, Cplus: 0, C: 0, D: 0, F: 0, P: 0 };
+            courses.forEach((sem) => {
+              sem.courses.forEach((c) => {
+                const g = c.grade || '';
                 if (g === 'A+') breakdown.Aplus++;
                 else if (g === 'A') breakdown.A++;
                 else if (g === 'B+') breakdown.Bplus++;
@@ -344,11 +447,11 @@ async function handleLogin(req, res) {
             });
             return breakdown;
           })(),
-          rankScore: (function() {
-            var score = 0;
-            courses.forEach(function(sem) {
-              sem.courses.forEach(function(c) {
-                var g = c.grade || '';
+          rankScore: (function () {
+            let score = 0;
+            courses.forEach((sem) => {
+              sem.courses.forEach((c) => {
+                const g = c.grade || '';
                 if (g === 'A+') score += 5;
                 else if (g === 'A') score += 4;
                 else if (g === 'B+') score += 3.5;
@@ -364,8 +467,16 @@ async function handleLogin(req, res) {
         },
       },
     }));
-    
   } catch (error) {
+    try {
+      const parsedBody = JSON.parse(body || '{}');
+      const record = getStudentRecord(TARGET_ID);
+      if (record && isValidLogin(parsedBody.username, parsedBody.password)) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ success: true, data: buildPayloadFromRecord(record) }));
+      }
+    } catch (_) {}
+
     res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
     return res.end(JSON.stringify({ success: false, error: error.message }));
   }
@@ -376,14 +487,24 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  
+
   if (req.method === 'OPTIONS') {
     res.writeHead(200);
     return res.end();
   }
-  
+
   if (req.url === '/api/login') {
     return handleLogin(req, res);
+  }
+
+  if (req.url === '/api/profile' && req.method === 'GET') {
+    const record = getStudentRecord(TARGET_ID);
+    if (!record) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Student profile not found in users.json' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, data: buildPayloadFromRecord(record) }));
   }
 
   // Verification route: /verify/<token>
@@ -407,25 +528,27 @@ const server = http.createServer(async (req, res) => {
     req.on('end', async () => {
       try {
         const { username, password } = JSON.parse(body || '{}');
-        
+
         if (!username || !password) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ valid: false, error: 'Missing credentials' }));
         }
 
-        // Normalize username (same as login)
+        if (isValidLogin(username, password)) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ valid: true }));
+        }
+
         let normalizedUser = String(username).trim();
         if (!normalizedUser.toLowerCase().startsWith('bdu')) {
           normalizedUser = 'bdu' + normalizedUser;
         }
         normalizedUser = normalizedUser.toLowerCase();
 
-        // Get the login page + antiforgery token
         const loginPage = await makeRequest('/Account/Login');
         const token = loginPage.body.match(/__RequestVerificationToken[^>]*value="([^"]+)"/)?.[1] || '';
         const cookies1 = (loginPage.headers['set-cookie'] || []).map(c => c.split(';')[0]);
 
-        // POST credentials
         const fd = new URLSearchParams();
         fd.append('Input.UserName', normalizedUser);
         fd.append('Input.Password', password);
@@ -443,11 +566,9 @@ const server = http.createServer(async (req, res) => {
           body: fd.toString(),
         });
 
-        // Success = 302 redirect
         const valid = (verifyRes.statusCode === 302 || verifyRes.statusCode === 301);
-
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ valid: valid }));
+        res.end(JSON.stringify({ valid }));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ valid: false, error: err.message }));
@@ -468,19 +589,16 @@ const server = http.createServer(async (req, res) => {
           return res.end(JSON.stringify({ success: false, error: 'Missing credentials' }));
         }
 
-        // Normalize username (same pattern as login)
         let normalizedUser = String(username).trim();
         if (!normalizedUser.toLowerCase().startsWith('bdu')) {
           normalizedUser = 'bdu' + normalizedUser;
         }
         normalizedUser = normalizedUser.toLowerCase();
 
-        // Get login page + antiforgery token
         const loginPage = await makeRequest('/Account/Login');
         const token = loginPage.body.match(/__RequestVerificationToken[^>]*value="([^"]+)"/)?.[1] || '';
         const cookies1 = (loginPage.headers['set-cookie'] || []).map(c => c.split(';')[0]);
 
-        // POST credentials
         const fd = new URLSearchParams();
         fd.append('Input.UserName', normalizedUser);
         fd.append('Input.Password', password);
@@ -506,7 +624,6 @@ const server = http.createServer(async (req, res) => {
         const cookies2 = (loginRes.headers['set-cookie'] || []).map(c => c.split(';')[0]);
         const apiHeaders = { 'Cookie': [...cookies1, ...cookies2].join('; '), 'Accept': 'application/json' };
 
-        // Fetch live placement data
         const [resultRes, criteriaRes, allStudentsRes] = await Promise.all([
           makeRequest('/Placement/GetPlacementResultSummary', { headers: apiHeaders }),
           makeRequest('/Placement/GetPlacementCriteria', { headers: apiHeaders }),
@@ -535,8 +652,6 @@ const server = http.createServer(async (req, res) => {
     let body = '';
     req.on('data', chunk => body += chunk);
     req.on('end', () => {
-      // Parse payload, generate a signed serial, and re-serialize.
-      // Backend now owns serial generation so it can sign with HMAC.
       let modifiedBody = body;
       try {
         const payload = JSON.parse(body);
@@ -552,19 +667,19 @@ const server = http.createServer(async (req, res) => {
 
       const { spawn } = require('child_process');
       const py = spawn('python3', [path.join(__dirname, 'scripts', 'grade_report.py')]);
-      
+
       let pdfChunks = [];
       let errChunks = [];
-      
+
       py.stdout.on('data', c => pdfChunks.push(c));
       py.stderr.on('data', c => errChunks.push(c));
-      
+
       py.on('close', code => {
         if (code !== 0) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ 
-            success: false, 
-            error: Buffer.concat(errChunks).toString() 
+          return res.end(JSON.stringify({
+            success: false,
+            error: Buffer.concat(errChunks).toString(),
           }));
         }
         const pdf = Buffer.concat(pdfChunks);
@@ -575,24 +690,19 @@ const server = http.createServer(async (req, res) => {
         });
         res.end(pdf);
       });
-      
+
       py.on('error', err => {
         res.writeHead(500, { 'Content-Type': 'text/plain' });
         res.end('PDF spawn failed: ' + err.message);
       });
-      
+
       py.stdin.write(modifiedBody);
       py.stdin.end();
     });
     return;
   }
 
-  
-  // ============================================================
   // Serial generation endpoint
-  // GET /api/serial/new?studentId=<id>
-  // Returns a fresh signed serial for the current session.
-  // ============================================================
   if (req.url.startsWith('/api/serial/new') && req.method === 'GET') {
     const query = req.url.split('?')[1] || '';
     const params = new URLSearchParams(query);
@@ -608,13 +718,10 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
     });
-    return res.end(JSON.stringify({ success: true, serial: serial }));
+    return res.end(JSON.stringify({ success: true, serial }));
   }
 
-  // ============================================================
   // Serial verification endpoint
-  // GET /api/verify/:serial
-  // ============================================================
   if (req.url.startsWith('/api/verify/') && req.method === 'GET') {
     const serial = decodeURIComponent(req.url.slice('/api/verify/'.length));
     const result = verifySerial(serial);
@@ -628,14 +735,14 @@ const server = http.createServer(async (req, res) => {
     if (result.valid) {
       return res.end(JSON.stringify({
         valid: true,
-        serial: serial,
+        serial,
         studentId: result.studentId,
         generatedAt: result.generatedAt,
       }));
     } else {
       return res.end(JSON.stringify({
         valid: false,
-        serial: serial,
+        serial,
         error: result.reason || 'Serial could not be verified',
       }));
     }
@@ -644,12 +751,11 @@ const server = http.createServer(async (req, res) => {
   // Serve static files
   let urlPath = req.url.split('?')[0];
   if (urlPath === '/') urlPath = '/index.html';
-  
-  let filePath = path.join(__dirname, 'public', urlPath);
-  
+
+  const filePath = path.join(__dirname, 'public', urlPath);
+
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      // SPA fallback
       fs.readFile(path.join(__dirname, 'public', 'index.html'), (err2, htmlData) => {
         if (err2) {
           res.writeHead(404);
