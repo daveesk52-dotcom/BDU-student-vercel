@@ -4,18 +4,20 @@ document.addEventListener('DOMContentLoaded', async function() {
   const toggleContainer = document.getElementById('semester-toggle');
   if (!container) return;
 
-  let data = Auth.isLoggedIn() ? Auth.getStudentData() : null;
+  let data = null;
 
-  if (!data) {
-    try {
-      const res = await fetch('/api/profile', { cache: 'no-store' });
-      const json = await res.json();
-      if (json && json.success && json.data) {
-        data = json.data;
-        sessionStorage.setItem('bdu_logged_in', 'true');
-        sessionStorage.setItem('bdu_student_data', JSON.stringify(data));
-      }
-    } catch (_) {}
+  try {
+    const res = await fetch('/api/profile', { cache: 'no-store' });
+    const json = await res.json();
+    if (json && json.success && json.data) {
+      data = json.data;
+      sessionStorage.setItem('bdu_logged_in', 'true');
+      sessionStorage.setItem('bdu_student_data', JSON.stringify(data));
+    }
+  } catch (_) {}
+
+  if (!data && Auth.isLoggedIn()) {
+    data = Auth.getStudentData();
   }
 
   if (!data) {
@@ -47,6 +49,7 @@ document.addEventListener('DOMContentLoaded', async function() {
         'Semester ' + reg.semester + ' (' + reg.acYear + ')</button>';
     });
     toggleContainer.innerHTML = toggleHtml;
+    // Auto-scroll so the active tab is visible
     const activeBtn = toggleContainer.querySelector('.active');
     if (activeBtn) activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   }
