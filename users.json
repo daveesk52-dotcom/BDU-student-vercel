@@ -1,0 +1,62 @@
+[
+  {
+    "id": "1801067",
+    "username": "BDU10457694",
+    "name": "Dawit Eskemech Shimelis",
+    "cgpa": 3.65,
+    "status": "pass",
+    "semesters": [
+      {
+        "academicYear": "2025/2026",
+        "semester": 1,
+        "date": "11/25/2025",
+        "gpa": 3.7,
+        "cgpa": 3.7,
+        "status": "pass",
+        "courses": [
+          { "code": "Psyc1011", "title": "General Psychology", "credit": 5, "grade": "A-", "gradePoint": 18.75 },
+          { "code": "GeES1011", "title": "Geography of Ethiopia and the Horn", "credit": 5, "grade": "A", "gradePoint": 20 },
+          { "code": "Phys1011", "title": "General Physics", "credit": 5, "grade": "A-", "gradePoint": 18.75 },
+          { "code": "LoCT1011", "title": "Critical Thinking", "credit": 5, "grade": "B+", "gradePoint": 17.5 },
+          { "code": "SpSc1011", "title": "Physical Fitness", "credit": 0, "grade": "P", "gradePoint": null },
+          { "code": "MCiE1012", "title": "Moral and Civic Education", "credit": 4, "grade": "B+", "gradePoint": 14 },
+          { "code": "Math1011", "title": "Mathematics for Natural Sciences", "credit": 5, "grade": "B+", "gradePoint": 17.5 },
+          { "code": "FLEn1011", "title": "Communicative English Language Skills I", "credit": 5, "grade": "A", "gradePoint": 20 }
+        ]
+      },
+      {
+        "academicYear": "2025/2026",
+        "semester": 2,
+        "date": "3/10/2026",
+        "gpa": 3.6,
+        "cgpa": 3.65,
+        "status": "pass",
+        "courses": [
+          { "code": "ECEg1052", "title": "Computer Programming", "credit": 5, "grade": "A-", "gradePoint": 18.75 },
+          { "code": "GlTr1012", "title": "Global Trends", "credit": 4, "grade": "A", "gradePoint": 16 },
+          { "code": "Anth1012", "title": "Social Anthropology", "credit": 4, "grade": "A-", "gradePoint": 15 },
+          { "code": "FLEn1012", "title": "Communicative English Language Skills II", "credit": 5, "grade": "B+", "gradePoint": 17.5 },
+          { "code": "EmTe1012", "title": "Introduction to Emerging Technologies", "credit": 5, "grade": "B+", "gradePoint": 17.5 },
+          { "code": "Math1041", "title": "Applied Mathematics I", "credit": 6, "grade": "B", "gradePoint": 18 },
+          { "code": "Hist1012", "title": "History of Ethiopia and the Horn", "credit": 5, "grade": "A", "gradePoint": 20 }
+        ]
+      },
+      {
+        "academicYear": "2026/2027",
+        "semester": 1,
+        "gpa": null,
+        "cgpa": null,
+        "status": "pending",
+        "courses": [
+          { "code": "Math2041", "title": "Applied Mathematics II", "credit": 5, "grade": null, "gradePoint": null },
+          { "code": "CEng2061", "title": "Engineering Mechanics I (Statics)", "credit": 5, "grade": null, "gradePoint": null },
+          { "code": "MEng2031", "title": "Engineering Drawing", "credit": 5, "grade": null, "gradePoint": null },
+          { "code": "Incl2011", "title": "Inclusiveness", "credit": 3, "grade": null, "gradePoint": null },
+          { "code": "Stat2041", "title": "Probability and Statistics for Engineers", "credit": 5, "grade": null, "gradePoint": null },
+          { "code": "MGMT1012", "title": "Entrepreneurship for Engineers", "credit": 5, "grade": null, "gradePoint": null },
+          { "code": "Econ2021", "title": "Economics", "credit": 5, "grade": null, "gradePoint": null }
+        ]
+      }
+    ]
+  }
+]
