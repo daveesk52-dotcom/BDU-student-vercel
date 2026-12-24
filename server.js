@@ -834,9 +834,3 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`🎓 BD Buddy running on port ${PORT}`);
 });
-```[cite: 7]
-
-Commit that to `main`, wait for Render to finish redeploying, and re-run:
-
-```bash
-curl -s https://bdu-student-vercel.onrender.com/api/profile | head -c 500
