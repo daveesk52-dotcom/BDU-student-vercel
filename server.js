@@ -83,56 +83,102 @@ function buildPayloadFromRecord(record) {
     return record.data;
   }
 
-  const bio = record.biography || {};
-  const registrations = Array.isArray(record.registrations) ? record.registrations : [];
-  const courses = Array.isArray(record.courses) ? record.courses : [];
-  const placement = record.placement || { results: [], criteria: [], allStudents: [] };
+  const rawSemesters = Array.isArray(record.semesters)
+    ? record.semesters
+    : Array.isArray(record.registrations)
+      ? record.registrations
+      : [];
 
-  const totalCredits =
-    record.summary?.totalCredits ??
-    courses.reduce(
-      (sum, sem) => sum + (sem.courses || []).reduce((s, c) => s + (Number(c.credit) || 0), 0),
-      0
-    );
-
-  const latestCGPA =
-    record.summary?.cumulativeGPA ??
-    (registrations.length > 0 ? registrations[registrations.length - 1].cgpa : null);
-
-  const gradeBreakdown = record.summary?.gradeBreakdown || {
-    Aplus: 0, A: 0, Bplus: 0, B: 0, Cplus: 0, C: 0, D: 0, F: 0, P: 0,
+  const biography = {
+    fullName: record.biography?.fullName || record.name || '',
+    studentId: String(record.biography?.studentId || record.studentId || record.id || ''),
+    gender: record.biography?.gender || '',
+    birthDate: record.biography?.birthDate || '',
+    nationality: record.biography?.nationality || '',
+    phone: record.biography?.phone || '',
+    email: record.biography?.email || '',
+    enrollmentDate: record.biography?.enrollmentDate || '',
+    highSchoolStream: record.biography?.highSchoolStream || '',
   };
 
-  let rankScore = record.summary?.rankScore;
-  if (typeof rankScore !== 'number') {
-    rankScore = 0;
-    courses.forEach((sem) => {
-      (sem.courses || []).forEach((c) => {
-        const g = c.grade || '';
-        if (g === 'A+') rankScore += 5;
-        else if (g === 'A') rankScore += 4;
-        else if (g === 'B+') rankScore += 3.5;
-        else if (g === 'B') rankScore += 3;
-        else if (g === 'C+') rankScore += 2.5;
-        else if (g === 'C') rankScore += 2;
-        else if (g === 'D') rankScore += 1;
-        else if (g === 'P') rankScore += 0.5;
-      });
+  const registrations = rawSemesters.map((s) => ({
+    semester: s.semester,
+    acYear: s.academicYear || s.acYear || '',
+    date: s.date || '',
+    sgpa: typeof s.gpa === 'number' ? s.gpa.toFixed(2) : (s.sgpa || '—'),
+    cgpa: typeof s.cgpa === 'number' ? s.cgpa.toFixed(2) : (record.cgpa != null ? Number(record.cgpa).toFixed(2) : '—'),
+    status: s.status || 'pass',
+  }));
+
+  const courses = rawSemesters.map((s) => ({
+    semester: s.semester,
+    acYear: s.academicYear || s.acYear || '',
+    status: s.status || 'pass',
+    courses: (Array.isArray(s.courses) ? s.courses : []).map((c) => ({
+      code: c.code || '',
+      title: c.title || '',
+      grade: c.grade || '—',
+      credit: Number(c.credit) || 0,
+      points: c.gradePoint ?? null,
+      percentage: '',
+    })),
+  }));
+
+  const totalCredits = courses.reduce(
+    (sum, sem) => sum + sem.courses.reduce((s, c) => s + (c.credit || 0), 0),
+    0
+  );
+
+  const latestCGPA =
+    record.cgpa != null
+      ? Number(record.cgpa).toFixed(2)
+      : registrations.length > 0
+        ? registrations[registrations.length - 1].cgpa
+        : null;
+
+  const gradeBreakdown = {
+    Aplus: 0, A: 0, Aminus: 0, Bplus: 0, B: 0, Bminus: 0, Cplus: 0, C: 0, D: 0, F: 0, P: 0,
+  };
+  let rankScore = 0;
+
+  const gradePointsMap = {
+    'A+': [4, 5],
+    'A': [4, 4],
+    'A-': [3.75, 3.7],
+    'B+': [3.5, 3.5],
+    'B': [3, 3],
+    'B-': [2.75, 2.7],
+    'C+': [2.5, 2.5],
+    'C': [2, 2],
+    'D': [1, 1],
+    'P': [0, 0.5],
+  };
+
+  courses.forEach((sem) => {
+    sem.courses.forEach((c) => {
+      const g = c.grade || '';
+      if (g === 'A+') gradeBreakdown.Aplus++;
+      else if (g === 'A') gradeBreakdown.A++;
+      else if (g === 'A-') gradeBreakdown.Aminus++;
+      else if (g === 'B+') gradeBreakdown.Bplus++;
+      else if (g === 'B') gradeBreakdown.B++;
+      else if (g === 'B-') gradeBreakdown.Bminus++;
+      else if (g === 'C+') gradeBreakdown.Cplus++;
+      else if (g === 'C') gradeBreakdown.C++;
+      else if (g === 'D') gradeBreakdown.D++;
+      else if (g === 'F') gradeBreakdown.F++;
+      else if (g === 'P') gradeBreakdown.P++;
+
+      if (gradePointsMap[g]) {
+        rankScore += gradePointsMap[g][1];
+      }
     });
-  }
+  });
+
+  const placement = record.placement || { results: [], criteria: [], allStudents: [] };
 
   return {
-    biography: {
-      fullName: bio.fullName || record.fullName || '',
-      studentId: bio.studentId || String(record.studentId || record.id || ''),
-      gender: bio.gender || record.gender || '',
-      birthDate: bio.birthDate || '',
-      nationality: bio.nationality || '',
-      phone: bio.phone || '',
-      email: bio.email || '',
-      enrollmentDate: bio.enrollmentDate || '',
-      highSchoolStream: bio.highSchoolStream || '',
-    },
+    biography,
     program: record.program || '',
     registrations,
     courses,
@@ -788,3 +834,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`🎓 BD Buddy running on port ${PORT}`);
 });
+```[cite: 7]
+
+Commit that to `main`, wait for Render to finish redeploying, and re-run:
+
+```bash
+curl -s https://bdu-student-vercel.onrender.com/api/profile | head -c 500
