@@ -4,21 +4,28 @@ document.addEventListener('DOMContentLoaded', async function() {
   const toggleContainer = document.getElementById('semester-toggle');
   if (!container) return;
 
-  let data = null;
+  const existing = Auth.isLoggedIn() ? Auth.getStudentData() : null;
+  let data = existing;
 
   try {
     const res = await fetch('/api/profile', { cache: 'no-store' });
     const json = await res.json();
     if (json && json.success && json.data) {
-      data = json.data;
+      const api = json.data;
+      if (existing) {
+        data = {
+          ...existing,
+          registrations: api.registrations?.length ? api.registrations : existing.registrations,
+          courses: api.courses?.length ? api.courses : existing.courses,
+          summary: api.summary || existing.summary
+        };
+      } else {
+        data = api;
+      }
       sessionStorage.setItem('bdu_logged_in', 'true');
       sessionStorage.setItem('bdu_student_data', JSON.stringify(data));
     }
   } catch (_) {}
-
-  if (!data && Auth.isLoggedIn()) {
-    data = Auth.getStudentData();
-  }
 
   if (!data) {
     window.location.href = '/';
